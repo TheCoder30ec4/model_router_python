@@ -136,15 +136,30 @@ router = Router(
 
 If you pass both `jev_api_key` and `openrouter_api_key`, routing goes through Jev directly.
 
+### Models outside OpenRouter
+
+Pass `ModelInfo` for a deployment you manage. Supply prices in USD per token. For example, with a local model and a hosted alternative:
+
+```python
+import os
+from model_router import ModelInfo, Router
+
+local = ModelInfo("local/small", context_length=8192, max_output_tokens=2048,
+                  prompt_price=0.0, completion_price=0.0)
+router = Router(jev_api_key=os.environ["JEV_API_KEY"], models=[local, "openai/gpt-6-luna"])
+```
+
+Use `models=[local]` to construct the router without a catalog request. A list of only `ModelInfo` entries also works offline for `fitting()`. If an ID appears more than once, the first entry determines its position, limits and prices. When several candidates fit, `route()` still sends the task and candidate metadata to Jev. You run the selected model yourself.
+
 ### Live model data
 
-Every candidate goes to Jev with **live** data from OpenRouter's public model list:
+Provider selections and string IDs use OpenRouter's public model list:
 
 ```
 anthropic/claude-opus-5.5 | $4.00/M in, $20.00/M out | context 1000000 | max output 128000 | est. $0.020500 for this task | Claude Opus 5.5 is Anthropic's flagship…
 ```
 
-- **Fetched once, not per request.** The list is downloaded when the first `Router` is created, then shared by every `Router` in the process for 24 hours. Call `refresh_catalog()` to force a new download. An existing `Router` keeps the data it was created with.
+- **Fetched once, not per request.** The list is downloaded when a `Router` first needs a catalog lookup, then shared by every `Router` in the process for 24 hours. Call `refresh_catalog()` to force a new download. An existing `Router` keeps the data it was created with.
 - **Where prices come from.** Providers' own APIs (Anthropic, OpenAI, …) list models but don't publish prices, so prices, context sizes and output limits come from OpenRouter's list. It needs no key and works the same with either option.
 - **Fits Jev's 32 KiB request limit.** Descriptions shrink automatically when there are many candidates. Prices, context and cost are always kept. If the list still won't fit, `route()` raises `RouterError` and asks you to narrow `providers` or pass `models=[...]`. Three full providers (102 models) fit in about 24 KB.
 
@@ -175,7 +190,7 @@ These are real outputs from `examples/basic.py`.
 | Call | What it does |
 |---|---|
 | `Router(*, jev_api_key=None, openrouter_api_key=None, providers=None, models=None, limits=Limits(), models_per_provider=None, timeout=60)` | All arguments are keyword-only. Loads live prices, context sizes and output limits (cached for 24h, no key needed). `timeout` is the HTTP timeout in seconds for catalog downloads and Jev/OpenRouter routing calls (e.g. `timeout=5`); it is passed to `urllib.request.urlopen`, not a total routing deadline, and must be a finite number > 0 (`ValueError` otherwise). Raises `UnknownModelError` for unknown model ids or providers. |
-| `refresh_catalog()` | Clears the cached model list, so the next `Router` downloads fresh prices. |
+| `refresh_catalog()` | Clears the cached model list, so the next lookup downloads fresh prices. |
 | `router.api_key_for(model_id) -> str \| None` | The key you passed in `providers={...}` for this model's provider. |
 | `router.route(task, limits=None) -> str` | Returns the best model id for `task`. |
 | `await router.aroute(task, limits=None) -> str` | Async version of `route()` for asyncio apps. Runs `route()` in a worker thread, so the event loop isn't blocked; same results and errors. |

@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- Pass custom `ModelInfo` candidates to `Router` alone or alongside OpenRouter IDs. Custom-only lists skip the catalog download.
+
 ## [0.2.0] - 2026-09-25
 
 ### Added
