@@ -4,7 +4,7 @@ from functools import partial
 from . import jev
 from .catalog import fetch_catalog, provider_models
 from .errors import NoModelFitsError, RouterError, UnknownModelError
-from .models import Limits
+from .models import Limits, ModelInfo
 
 
 def estimate_tokens(text):
@@ -31,7 +31,7 @@ class Router:
         Candidate models (at least one is required):
           providers  {"openai": "sk-...", "anthropic": "sk-ant-..."} or just ["openai", "anthropic"];
                      uses every current model from those providers (or the newest `models_per_provider`)
-          models     exact OpenRouter-style ids, e.g. ["anthropic/claude-opus-5.5"]; overrides the auto-pick
+          models     OpenRouter ids and/or ModelInfo objects; overrides the auto-pick
         """
         if (
             isinstance(timeout, bool)
@@ -51,16 +51,23 @@ class Router:
         self.provider_keys = dict(providers) if isinstance(providers, dict) else {}
         self.limits = limits
         self.timeout = timeout
-        # Live prices/context/limits, fetched once and cached (see catalog.fetch_catalog).
-        catalog = fetch_catalog(timeout=self.timeout)
-
         if models:
-            models = list(dict.fromkeys(models))
-            unknown = [m for m in models if m not in catalog]
-            if unknown:
-                raise UnknownModelError(f"Not in OpenRouter catalog: {unknown}")
-            self.models = [catalog[m] for m in models]
+            # Keep the first candidate per id, including its price and limits.
+            candidates = {}
+            for model in models:
+                model_id = model.id if isinstance(model, ModelInfo) else model
+                candidates.setdefault(model_id, model)
+            ids = [key for key, value in candidates.items() if not isinstance(value, ModelInfo)]
+            if ids:
+                catalog = fetch_catalog(timeout=self.timeout)
+                unknown = [key for key in ids if key not in catalog]
+                if unknown:
+                    raise UnknownModelError(f"Not in OpenRouter catalog: {unknown}")
+                for key in ids:
+                    candidates[key] = catalog[key]
+            self.models = list(candidates.values())
         else:
+            catalog = fetch_catalog(timeout=self.timeout)
             self.models = []
             for p in providers:
                 found = provider_models(catalog, p, models_per_provider)

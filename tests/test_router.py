@@ -92,6 +92,30 @@ class ConfigTest(unittest.TestCase):
         with self.assertRaises(RouterError):
             make_router(models=None)
 
+    def test_custom_models_can_route_with_no_catalog_or_network(self):
+        local = ModelInfo("local/small", 8192, 2048, 0, 0)
+        paid = ModelInfo("hosted/large", 32768, 4096, 1e-6, 1e-5)
+        with (
+            patch("model_router.router.fetch_catalog") as fetch,
+            patch("model_router.jev.request_json") as req,
+        ):
+            router = Router(jev_api_key="k", models=[local, paid], providers=["unused"])
+            self.assertEqual(router.fitting("hello"), [local, paid])
+            self.assertEqual(router.route("hello", Limits(max_cost_usd=0.001)), local.id)
+            fetch.assert_not_called()
+            req.assert_not_called()
+
+    def test_mix_custom_models_and_ids_preserving_first_occurrence(self):
+        local = ModelInfo("local/small", 8192, 2048, 0, 0)
+        other = ModelInfo("cheap/small", 128, None, 0, 0)
+        with patch("model_router.router.fetch_catalog", return_value=CATALOG) as fetch:
+            models = iter([local, "cheap/small", other, local])
+            router = Router(jev_api_key="k", models=models, timeout=9)
+            fetch.assert_called_once_with(timeout=9)
+            self.assertEqual(router.models, [local, CATALOG["cheap/small"]])
+        with self.assertRaisesRegex(UnknownModelError, "missing"):
+            make_router([local, "missing"])
+
     def test_unknown_model(self):
         with self.assertRaises(UnknownModelError):
             make_router(["nope/model"])
